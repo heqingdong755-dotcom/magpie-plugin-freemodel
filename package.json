@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-freemodel",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "公益站管理：十四家独立公益站点供应商的 Magpie 插件",
   "type": "module",
   "main": "./index.mjs",
@@ -34,50 +34,3 @@
     "opencode",
     "opencode-plugin",
     "magpie",
-    "xingchi",
-    "chatflowsai",
-    "omniai",
-    "apifuli",
-    "apikey-casa",
-    "qingxiang",
-    "openminds",
-    "freegg",
-    "yonghe",
-    "jarvisai",
-    "12zx",
-    "twelvezx",
-    "arcabox",
-    "wuxiankeneng",
-    "melon",
-    "公益站管理",
-    "provider",
-    "checkin",
-    "magpie-plugin"
-  ],
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/heqingdong755-dotcom/magpie-plugin-freemodel.git"
-  },
-  "bugs": {
-    "url": "https://github.com/heqingdong755-dotcom/magpie-plugin-freemodel/issues"
-  },
-  "homepage": "https://github.com/heqingdong755-dotcom/magpie-plugin-freemodel#readme",
-  "magpie": {
-    "icon": "https://raw.githubusercontent.com/heqingdong755-dotcom/magpie-plugin-freemodel/main/icon.svg",
-    "name": "公益站管理",
-    "summary": {
-        "en": "Fourteen providers in one plugin: Xingchi, ChatflowsAI, OmniAI, Apifuli, Apikey Casa, Qingxiang, OpenMinds, FreeGG, Yonghe AI, JarvisAI, 12ZX, Arcabox, Wuxiankeneng, and Melon API. Supports model APIs, website balances, and daily check-in.",
-        "zh": "星驰、ChatflowsAI、OmniAI、Apifuli、Apikey Casa、轻享AI、OpenMinds、FreeGG、雍和AI、JarvisAI、12ZX、方舟Ai、无限可能、Melon API 共十四家供应商，支持模型 API、余额与每日签到。"
-    },
-    "maxConcurrency": 4,
-    "options": {
-      "userAgent": "codex",
-      "twelvezxContext": 400000,
-      "historyPacking": true,
-      "preserveMax": true,
-      "codexAutoHandoff": false,
-      "codexAutoOpen": true
-    }
-  }
-}
