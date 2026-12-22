@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs';
-
 import { CODEX_FINGERPRINT_HEADERS, resolveBlindUserAgent } from './ua.mjs';
 import { cyberPolicyResponse } from './cyber-policy.mjs';
 import { freeggAccessExpiresAt } from './freegg-session.mjs';
 
 const ORIGIN = 'https://freegg.app';
-const icon = `data:image/png;base64,${readFileSync(new URL('./icons/128.png', import.meta.url)).toString('base64')}`;
+const icon = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"%3E%3Crect width="128" height="128" rx="28" fill="%232c80be"/%3E%3Cpath d="M30 36h68v12H30zm0 22h68v12H30zm0 22h46v12H30z" fill="white"/%3E%3C/svg%3E';
 
 class SiteError extends Error {
   constructor(code, message = {
