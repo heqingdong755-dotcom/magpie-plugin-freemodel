@@ -28,8 +28,7 @@
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "LICENSE",
-    "icon.svg",
-    "icons/128.png"
+    "icon.svg"
   ],
   "keywords": [
     "opencode",
@@ -58,14 +57,14 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jay511992/magpie-plugin-xingchi-freegg.git"
+    "url": "git+https://github.com/heqingdong755-dotcom/magpie-plugin-freemodel.git"
   },
   "bugs": {
-    "url": "https://github.com/jay511992/magpie-plugin-xingchi-freegg/issues"
+    "url": "https://github.com/heqingdong755-dotcom/magpie-plugin-freemodel/issues"
   },
-  "homepage": "https://github.com/jay511992/magpie-plugin-xingchi-freegg#readme",
+  "homepage": "https://github.com/heqingdong755-dotcom/magpie-plugin-freemodel#readme",
   "magpie": {
-    "icon": "https://raw.githubusercontent.com/jay511992/magpie-plugin-xingchi-freegg/main/icon.svg",
+    "icon": "https://raw.githubusercontent.com/heqingdong755-dotcom/magpie-plugin-freemodel/main/icon.svg",
     "name": "公益站管理",
     "summary": {
         "en": "Fourteen providers in one plugin: Xingchi, ChatflowsAI, OmniAI, Apifuli, Apikey Casa, Qingxiang, OpenMinds, FreeGG, Yonghe AI, JarvisAI, 12ZX, Arcabox, Wuxiankeneng, and Melon API. Supports model APIs, website balances, and daily check-in.",
