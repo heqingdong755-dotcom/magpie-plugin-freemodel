@@ -5,7 +5,7 @@ Magpie 插件「公益站管理」（`magpie-plugin-freemodel`）：用一个插
 ## 安装
 
 ```sh
-magpie plugin add github:jay511992/magpie-plugin-xingchi-freegg
+magpie plugin add github:heqingdong755-dotcom/magpie-plugin-freemodel
 magpie plugin login freegg
 magpie plugin login openminds
 magpie plugin login yonghe
@@ -284,7 +284,7 @@ Windows 打包脚本生成 npm TGZ、ZIP 和可安装目录，位置记录在 `d
 
 ### 0.15.5 · 2026-12-14
 
-- npm/Magpie 包标识改为 `magpie-plugin-freemodel`；GitHub 安装地址暂保留原仓库地址，避免更新入口失效。
+- npm/Magpie 包标识与 GitHub 仓库名统一为 `magpie-plugin-freemodel`。
 
 ### 0.15.4 · 2026-12-14
 
