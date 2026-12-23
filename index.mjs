@@ -36,6 +36,7 @@ import { createJarvisAIPlugin } from "./jarvisai.mjs"
 import { createTwelveZXPlugin } from "./twelvezx.mjs"
 import { cyberPolicyResponse } from "./cyber-policy.mjs"
 import { CODEX_FINGERPRINT_HEADERS, resolveBlindUserAgent } from "./ua.mjs"
+import { createArboxLottery } from "./arbox-lottery.mjs"
 
 const BASE_URL = SITES.xingchi.baseUrl
 const OPENMINDS_ORIGIN = new URL(SITES.openminds.panelSite).origin
@@ -1954,6 +1955,19 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
           }
         }
 
+        if (site.id === "arcabox" && options?.arboxLotteryDaily === true) {
+          try {
+            const run = createArboxLottery({ baseUrl: site.panelSite, token, userAgent: ua, request: (url, init) => fetch(url, init) })
+            const result = await run.run({ kind: "max", maxDraws: 100 })
+            if (result.draws === 0) {
+              return { outcome: "ineligible", message: result.final.points < 10 ? `积分不足 10，当前 ${result.final.points}` : "抽奖已关闭或今日次数已用完" }
+            }
+            return { outcome: "claimed", message: `方舟积分抽奖执行完毕：${result.draws} 次；剩余积分 ${result.final.points ?? "未知"}` }
+          } catch (error) {
+            return { outcome: "failed", message: `方舟积分抽奖未完成：${String(error?.message || error)}` }
+          }
+        }
+
         if (site.id === "arcabox") {
           let state
           try { state = await panelRequest(panelBase, "/user/checkin", { token, ua, signal }) }
@@ -2721,10 +2735,24 @@ function withSiteMetadata(plugin, site) {
 }
 
 async function singleSitePlugin(input, options, site) {
-  return withSiteMetadata(
+  const plugin = withSiteMetadata(
     await createSitePlugin(input, addressOptions(options, site), site, turnLimitCacheFor(input)),
     site,
   )
+  if (site.id === "arcabox") {
+    const baseAuth = plugin.auth
+    plugin.auth = { ...baseAuth, async lottery(getAuth, opts = {}) {
+      const auth = await getAuth()
+      const lottery = createArboxLottery({
+        baseUrl: site.panelSite,
+        token: String(panelTokenOf(auth) ?? "").trim(),
+        userAgent: resolveBlindUserAgent(options?.userAgent),
+        request: (url, init) => fetch(url, init),
+      })
+      return opts.action === "status" ? lottery.query() : lottery.run(opts)
+    } }
+  }
+  return plugin
 }
 
 // 每个站点是独立供应商，登录、账号、额度、签到和模型 id 都各自分开：
