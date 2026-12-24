@@ -1809,6 +1809,9 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
             gatewayError = String(err?.message ?? err)
           }
           const [panelStats, panel] = await Promise.all([panelStatsPromise, panelPromise])
+          const lotteryStatus = site.id === "arcabox" && webToken
+            ? await createArboxLottery({ baseUrl: site.panelSite, token: webToken, userAgent: ua, request: (url, init) => { const headers = new Headers(init?.headers); headers.set("X-User-UI-Request", "1"); return fetch(url, { ...init, headers }) } }).query().catch(() => undefined)
+            : undefined
           const windows = []
 
           if (site.id === "wuxiankeneng" && webToken) {
@@ -1913,10 +1916,17 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
 
           windows.push(...panel.windows)
 
+          if (site.id === "arcabox" && lotteryStatus) {
+            windows.push({ name: "积分抽奖", display: lotteryStatus.enabled ? `今日剩余 ${lotteryStatus.dailyRemaining ?? 0} / ${lotteryStatus.cap} 次 · 每次 ${lotteryStatus.cost} 积分` : "抽奖活动未开启", balanceText: Number.isFinite(lotteryStatus.points) ? `${lotteryStatus.points.toFixed(4)} 积分` : undefined, aside: true })
+          }
+          const actions = site.id === "arcabox" && webToken && input?.magpie?.cardActions === true
+            ? lotteryStatus?.enabled && lotteryStatus.dailyRemaining > 0 ? [{ id: "lottery-max", label: "一键抽完", confirm: `将按方舟今天剩余次数执行抽奖；每次 ${lotteryStatus.cost} 积分，最多 100 次。结果会逐次核对。` }] : []
+            : undefined
+
           if (gatewayError && windows.length === 0) {
             return { error: gatewayError, windows: [] }
           }
-          const out = { plan: u?.planName ?? u?.mode ?? (gatewayError ? "钱包余额" : null), windows }
+          const out = { plan: u?.planName ?? u?.mode ?? (gatewayError ? "钱包余额" : null), windows, ...(actions ? { actions } : {}) }
 
           // 顶层余额：magpie 记历史，账号卡片据此画走势图
           const shown = Number.isFinite(balance) ? balance : remaining
@@ -1927,6 +1937,17 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
         }
       },
       // 每日签到由各站点接口处理；网页会话令牌与模型 API key 分离。
+      async action(getAuth, _provider, { id, signal } = {}) {
+        if (site.id !== "arcabox" || id !== "lottery-max") throw new Error("未知的方舟操作")
+        const auth = await getAuth()
+        const token = String(panelTokenOf(auth) ?? "").trim()
+        if (!token) throw new Error("缺少方舟网页会话令牌，请重新登录")
+        const lottery = createArboxLottery({ baseUrl: site.panelSite, token, userAgent: resolveBlindUserAgent(userAgent), request: (url, init) => { const headers = new Headers(init?.headers); headers.set("X-User-UI-Request", "1"); return fetch(url, { ...init, headers, signal }) } })
+        const before = await lottery.query()
+        const result = await lottery.run({ kind: "max", maxDraws: Math.min(100, before.dailyRemaining ?? 100) })
+        const net = Number((result.final.points - before.points).toFixed(8))
+        return { message: `抽奖完成 ${result.draws} 次；抽中奖励 ${result.wonPoints.toFixed(4)} 积分；余额 ${before.points.toFixed(4)} → ${result.final.points.toFixed(4)}，变化 ${net >= 0 ? "+" : ""}${net.toFixed(4)} 积分。` }
+      },
       async checkin(getAuth, _provider, { signal } = {}) {
         const auth = await getAuth()
         if (!apiKeyOf(auth) && !panelTokenOf(auth)) return { outcome: "failed", message: "账号未登录" }
@@ -2747,7 +2768,7 @@ async function singleSitePlugin(input, options, site) {
         baseUrl: site.panelSite,
         token: String(panelTokenOf(auth) ?? "").trim(),
         userAgent: resolveBlindUserAgent(options?.userAgent),
-        request: (url, init) => fetch(url, init),
+        request: (url, init) => { const headers = new Headers(init?.headers); headers.set("X-User-UI-Request", "1"); return fetch(url, { ...init, headers }) },
       })
       return opts.action === "status" ? lottery.query() : lottery.run(opts)
     } }
