@@ -1918,9 +1918,18 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
 
           if (site.id === "arcabox" && lotteryStatus) {
             windows.push({ name: "积分抽奖", display: lotteryStatus.enabled ? `今日剩余 ${lotteryStatus.dailyRemaining ?? 0} / ${lotteryStatus.cap} 次 · 每次 ${lotteryStatus.cost} 积分` : "抽奖活动未开启", balanceText: Number.isFinite(lotteryStatus.points) ? `${lotteryStatus.points.toFixed(4)} 积分` : undefined, aside: true })
+            const runs = Array.isArray(auth?.metadata?.arboxLotteryRuns) ? auth.metadata.arboxLotteryRuns : []
+            const last = runs.at(-1)
+            if (last) {
+              const net = Number(last.net)
+              windows.push({ name: "最近抽奖", display: `${last.draws} 次 · 奖励 ${Number(last.reward).toFixed(4)} · 净 ${net >= 0 ? "+" : ""}${net.toFixed(4)} 积分`, aside: true })
+            }
           }
           const actions = site.id === "arcabox" && webToken && input?.magpie?.cardActions === true
-            ? lotteryStatus?.enabled && lotteryStatus.dailyRemaining > 0 ? [{ id: "lottery-max", label: "一键抽完", confirm: `将按方舟今天剩余次数执行抽奖；每次 ${lotteryStatus.cost} 积分，最多 100 次。结果会逐次核对。` }] : []
+            ? [
+              ...(lotteryStatus?.enabled ? [{ id: "lottery-max", label: "一键抽完", confirm: `将按方舟今天剩余次数执行抽奖；每次 ${lotteryStatus.cost} 积分，最多 100 次。结果会逐次核对。` }] : []),
+              { id: "lottery-history", label: "查看抽奖记录" },
+            ]
             : undefined
 
           if (gatewayError && windows.length === 0) {
@@ -1938,15 +1947,35 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
       },
       // 每日签到由各站点接口处理；网页会话令牌与模型 API key 分离。
       async action(getAuth, _provider, { id, signal } = {}) {
-        if (site.id !== "arcabox" || id !== "lottery-max") throw new Error("未知的方舟操作")
+        if (site.id !== "arcabox" || !["lottery-max", "lottery-history"].includes(id)) throw new Error("未知的方舟操作")
         const auth = await getAuth()
+        const storedRuns = Array.isArray(auth?.metadata?.arboxLotteryRuns) ? auth.metadata.arboxLotteryRuns : []
+        if (id === "lottery-history") {
+          if (!storedRuns.length) return { message: "这个账号还没有已确认的抽奖记录。之后的记录会保存在该账号中，重启 Magpie 后仍可查看。" }
+          const rows = storedRuns.slice(-8).reverse().map(row => {
+            const time = new Date(row.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })
+            const net = Number(row.net)
+            return `${time}：${row.draws} 次，奖励 ${Number(row.reward).toFixed(4)}，净 ${net >= 0 ? "+" : ""}${net.toFixed(4)}，余额 ${Number(row.before).toFixed(4)}→${Number(row.after).toFixed(4)}`
+          })
+          return { message: `最近抽奖记录（本账号）\n${rows.join("\n")}` }
+        }
         const token = String(panelTokenOf(auth) ?? "").trim()
         if (!token) throw new Error("缺少方舟网页会话令牌，请重新登录")
         const lottery = createArboxLottery({ baseUrl: site.panelSite, token, userAgent: resolveBlindUserAgent(userAgent), request: (url, init) => { const headers = new Headers(init?.headers); headers.set("X-User-UI-Request", "1"); return fetch(url, { ...init, headers, signal }) } })
         const before = await lottery.query()
         const result = await lottery.run({ kind: "max", maxDraws: Math.min(100, before.dailyRemaining ?? 100) })
         const net = Number((result.final.points - before.points).toFixed(8))
-        return { message: `抽奖完成 ${result.draws} 次；抽中奖励 ${result.wonPoints.toFixed(4)} 积分；余额 ${before.points.toFixed(4)} → ${result.final.points.toFixed(4)}，变化 ${net >= 0 ? "+" : ""}${net.toFixed(4)} 积分。` }
+        const runRecord = { at: new Date().toISOString(), draws: result.draws, reward: result.wonPoints, before: before.points, after: result.final.points, net, uncertain: result.results.some(item => item.uncertain) }
+        const saveRecord = async latest => {
+          const current = latest && typeof latest === "object" ? latest : auth
+          const metadata = { ...(current?.metadata ?? {}), arboxLotteryRuns: [...(Array.isArray(current?.metadata?.arboxLotteryRuns) ? current.metadata.arboxLotteryRuns : []), runRecord].slice(-20) }
+          await input?.client?.auth?.set?.({ path: { id: providerId }, body: { ...current, metadata } })
+          return true
+        }
+        const authClient = input?.client?.auth
+        if (typeof authClient?.lock === "function") await authClient.lock({ path: { id: providerId } }, saveRecord)
+        else await saveRecord(auth)
+        return { message: `抽奖完成 ${result.draws} 次；抽中奖励 ${result.wonPoints.toFixed(4)} 积分；余额 ${before.points.toFixed(4)} → ${result.final.points.toFixed(4)}，变化 ${net >= 0 ? "+" : ""}${net.toFixed(4)} 积分。已保存到这个账号的抽奖记录。${runRecord.uncertain ? "有一次结果未确认，请查看官网记录。" : ""}` }
       },
       async checkin(getAuth, _provider, { signal } = {}) {
         const auth = await getAuth()
