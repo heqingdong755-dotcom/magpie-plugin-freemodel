@@ -72,13 +72,16 @@ export function createArboxLottery({ baseUrl, token, userAgent, request, sleep =
       return { status: after || before, uncertain: !claimed, result: claimed ? after.history.find(row => row.request_id === requestId) : undefined, error: String(error?.message || error) }
     }
     const after = await query()
-    const record = after.history.find(row => row.request_id === requestId)
-    if (!record) return { status: after, uncertain: true, error: "已提交但历史记录未确认；为避免重复扣分已停止" }
-    return { status: after, result: record, response: posted }
+    const records = after.history.filter(row => row.request_id === requestId)
+    if (!records.length) return { status: after, uncertain: true, error: "已提交但历史记录未确认；为避免重复扣分已停止" }
+    const reward = records.reduce((sum, row) => sum + (number(row.reward) ?? 0), 0)
+    const totalCost = records.reduce((sum, row) => sum + (number(row.cost) ?? 0), 0)
+    return { status: after, records, result: { reward, cost: totalCost, draws: records.length }, response: posted }
   }
 
   async function run({ kind = "max", maxDraws = MAX_DAILY_DRAWS, delayMs = 250 } = {}) {
     if (kind === "max") {
+      const initial = await query()
       const results = []
       let draws = 0
       while (draws < Math.min(MAX_DAILY_DRAWS, maxDraws)) {
@@ -92,7 +95,9 @@ export function createArboxLottery({ baseUrl, token, userAgent, request, sleep =
         draws += batch ? 10 : 1
         if (delayMs > 0) await sleep(delayMs)
       }
-      return { kind: "max", requested: Math.min(MAX_DAILY_DRAWS, maxDraws), draws, results, final: await query() }
+      const final = await query()
+      const wonPoints = results.reduce((sum, item) => sum + (number(item.result?.reward) ?? 0), 0)
+      return { kind: "max", requested: Math.min(MAX_DAILY_DRAWS, maxDraws), draws, wonPoints, initial, results, final }
     }
     const limit = Math.min(MAX_DAILY_DRAWS, Math.max(0, Math.floor(number(maxDraws) || 0)))
     const results = []
