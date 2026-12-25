@@ -230,6 +230,48 @@ test('Arcabox points keep their unit and never imply a check-in', () => {
   assert.equal(status.checkedIn, false);
 });
 
+test('Arcabox exposes a one-click card action and reports reward plus point balance delta', async t => {
+  let used = 99;
+  let balance = 20;
+  const history = [];
+  let savedAuth;
+  const initialAuth = { key: 'sk-arca', accountId: 'lottery-user', metadata: { accessToken: 'arca-panel' } };
+  const input = { ...workspace('arca-lottery-action'), magpie: { cardActions: true }, client: { auth: {
+    async lock(_options, fn) { return fn(savedAuth ?? initialAuth); },
+    async set({ body }) { savedAuth = body; },
+  } } };
+  const plugin = await plugins.ArcaboxPlugin(input, { arboxLotteryDaily: false });
+  const calls = await stub(t, ({ url, method, body }) => {
+    if (method === 'POST') {
+      const request = JSON.parse(body);
+      used += 1;
+      balance += 2;
+      history.unshift({ request_id: request.request_id, reward: 12, cost: 10 });
+      return panel({});
+    }
+    if (url.pathname.endsWith('/user/points/lottery')) {
+      return panel({ enabled: true, daily_limit: 100, used, cost: 10, balance, revision: used, history: [...history] });
+    }
+    return panel({ enabled: true, balance, checkin: { enabled: false, today_reward: 0 } });
+  });
+  const usage = await plugin.auth.usage(async () => initialAuth);
+  assert.ok(usage.actions?.some(action => action.id === 'lottery-max'), 'shows a one-click action while draws remain');
+  assert.ok(usage.actions?.some(action => action.id === 'lottery-history'), 'history action remains available');
+  const result = await plugin.auth.action(async () => initialAuth, {}, { id: 'lottery-max' });
+  assert.match(result.message, /完成 1 次/);
+  assert.match(result.message, /抽中奖励 12\.0000 积分/);
+  assert.match(result.message, /20\.0000 → 22\.0000，变化 \+2\.0000/);
+  assert.equal(savedAuth.metadata.arboxLotteryRuns.length, 1);
+  assert.deepEqual(savedAuth.metadata.arboxLotteryRuns[0].tickets, [12]);
+  const historyResult = await plugin.auth.action(async () => savedAuth, {}, { id: 'lottery-history' });
+  assert.match(historyResult.message, /最近抽奖记录/);
+  assert.match(historyResult.message, /奖励 12\.00/);
+  used = 100;
+  const exhaustedUsage = await plugin.auth.usage(async () => savedAuth);
+  assert.ok(exhaustedUsage.actions.some(action => action.id === 'lottery-max'), 'every eligible account keeps the action row even when today is exhausted');
+  assert.ok(exhaustedUsage.actions.some(action => action.id === 'lottery-history'), 'history stays visible after the daily cap');
+});
+
 test('Arcabox usage reports points and panel stats', async t => {
   const calls = await stub(t, ({ url }) => {
     const data = {
@@ -269,7 +311,7 @@ test('Melon API loads its catalog from api.melon.su with the pasted key', async 
 test('README and package metadata advertise all fourteen suppliers with their addresses', async () => {
   const pkg = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
   const readme = await readFile(join(directory, 'README.md'), 'utf8');
-  assert.equal(pkg.version, '0.16.0');
+  assert.equal(pkg.version, '0.16.6');
   assert.match(pkg.magpie.summary.zh, /十四家/);
   for (const id of ['arcabox', 'wuxiankeneng', 'melon']) assert.ok(pkg.keywords.includes(id), id);
   for (const host of [ARCA, WUXIAN, MELON, 'https://apifuli.com', 'https://a.12300.top']) {
