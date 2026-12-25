@@ -270,6 +270,7 @@ test('Arcabox exposes a one-click card action and reports reward plus point bala
   const exhaustedUsage = await plugin.auth.usage(async () => savedAuth);
   assert.ok(exhaustedUsage.actions.some(action => action.id === 'lottery-max'), 'every eligible account keeps the action row even when today is exhausted');
   assert.ok(exhaustedUsage.actions.some(action => action.id === 'lottery-history'), 'history stays visible after the daily cap');
+  assert.match(exhaustedUsage.windows.find(window => window.name === '最近抽奖')?.display ?? '', /逐次 12/);
 });
 
 test('Arcabox usage reports points and panel stats', async t => {
@@ -311,7 +312,7 @@ test('Melon API loads its catalog from api.melon.su with the pasted key', async 
 test('README and package metadata advertise all fourteen suppliers with their addresses', async () => {
   const pkg = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
   const readme = await readFile(join(directory, 'README.md'), 'utf8');
-  assert.equal(pkg.version, '0.16.6');
+  assert.equal(pkg.version, '0.16.7');
   assert.match(pkg.magpie.summary.zh, /十四家/);
   for (const id of ['arcabox', 'wuxiankeneng', 'melon']) assert.ok(pkg.keywords.includes(id), id);
   for (const host of [ARCA, WUXIAN, MELON, 'https://apifuli.com', 'https://a.12300.top']) {
