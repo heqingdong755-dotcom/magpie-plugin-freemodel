@@ -1810,12 +1810,13 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
           }
           const [panelStats, panel] = await Promise.all([panelStatsPromise, panelPromise])
           const windows = []
+          let lotteryError
           const lotteryStatus = site.id === "arcabox" && webToken
             ? await createArboxLottery({ baseUrl: site.panelSite, token: webToken, userAgent: ua, request: (url, init) => {
                 const headers = new Headers(init?.headers)
                 headers.set("X-User-UI-Request", "1")
                 return fetch(url, { ...init, headers })
-              } }).query().catch(() => undefined)
+              } }).query().catch(error => { lotteryError = String(error?.message ?? error); return undefined })
             : undefined
 
           if (site.id === "wuxiankeneng" && webToken) {
@@ -1933,12 +1934,20 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
             const last = runs.at(-1)
             if (last) {
               const net = Number(last.net)
+              const tickets = Array.isArray(last.tickets) ? last.tickets : []
+              const detail = tickets.length ? ` · 逐次 ${tickets.map(value => Number(value).toFixed(0)).join("/")}` : ""
               windows.push({
                 name: "最近抽奖",
-                display: `${last.draws} 次 · 奖励 ${Number(last.reward).toFixed(4)} · 净 ${net >= 0 ? "+" : ""}${net.toFixed(4)} 积分`,
+                display: `${last.draws} 次 · 奖励 ${Number(last.reward).toFixed(4)} · 净 ${net >= 0 ? "+" : ""}${net.toFixed(4)} 积分${detail}`,
                 aside: true,
               })
             }
+          } else if (site.id === "arcabox" && webToken && !lotteryStatus) {
+            windows.push({
+              name: "积分抽奖",
+              display: `抽奖状态读取失败：${lotteryError ?? "未知错误"}（网页会话可能已过期，请重新登录）`,
+              aside: true,
+            })
           }
 
           const actions = site.id === "arcabox" && webToken && input?.magpie?.cardActions === true
