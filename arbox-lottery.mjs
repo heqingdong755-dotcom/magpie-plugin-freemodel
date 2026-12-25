@@ -61,6 +61,7 @@ export function createArboxLottery({ baseUrl, token, userAgent, request, sleep =
     const cost = kind === "ten" ? DRAW_COST * 10 : DRAW_COST
     if (before.points !== undefined && before.points < cost) return { status: before, skipped: "insufficient_points" }
     if (before.dailyRemaining !== undefined && before.dailyRemaining < (kind === "ten" ? 10 : 1)) return { status: before, skipped: "daily_limit" }
+    if (before.revision === undefined) throw new Error("Lottery status did not provide revision")
     const requestId = randomUUID()
     const path = kind === "ten" ? `${LOTTERY_PATH}/ten` : LOTTERY_PATH
     let posted
@@ -81,9 +82,9 @@ export function createArboxLottery({ baseUrl, token, userAgent, request, sleep =
 
   async function run({ kind = "max", maxDraws = MAX_DAILY_DRAWS, delayMs = 250 } = {}) {
     if (kind === "max") {
-      const initial = await query()
       const results = []
       let draws = 0
+      const initial = await query()
       while (draws < Math.min(MAX_DAILY_DRAWS, maxDraws)) {
         const state = await query()
         const slots = Math.min(MAX_DAILY_DRAWS - draws, state.dailyRemaining ?? MAX_DAILY_DRAWS - draws)
