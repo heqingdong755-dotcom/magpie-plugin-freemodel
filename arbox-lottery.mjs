@@ -63,7 +63,7 @@ export function createArboxLottery({ baseUrl, token, userAgent, request, sleep =
     if (before.dailyRemaining !== undefined && before.dailyRemaining < (kind === "ten" ? 10 : 1)) return { status: before, skipped: "daily_limit" }
     if (before.revision === undefined) throw new Error("Lottery status did not provide revision")
     const requestId = randomUUID()
-    const path = kind === "ten" ? `${LOTTERY_PATH}/ten` : LOTTERY_PATH
+    const path = kind === "ten" ? `${LOTTERY_PATH}/batch` : LOTTERY_PATH
     let posted
     try {
       posted = await call("POST", path, { request_id: requestId, revision: before.revision })
