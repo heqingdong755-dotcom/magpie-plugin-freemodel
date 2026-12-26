@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-freemodel",
-  "version": "0.16.7",
+  "version": "0.16.8",
   "description": "公益站管理：十四家独立公益站点供应商，支持方舟积分抽奖控制与每日调度的 Magpie 插件",
   "type": "module",
   "main": "./index.mjs",
