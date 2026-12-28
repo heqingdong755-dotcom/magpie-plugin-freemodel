@@ -1999,56 +1999,91 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
           }
         }
 
-        // Mypie's provider check-in scheduler invokes this hook. Opt-in lottery
-        // runs here, using the same daily schedule; each batch has a fresh UUID and status is
-        // re-read before/after every POST. Ambiguous POSTs stop without retry.
-        if (site.id === "arcabox" && options?.arboxLotteryDaily === true) {
-          try {
-            const run = createArboxLottery({ baseUrl: site.panelSite, token, userAgent: ua, request: (url, init) => fetch(url, init) })
-            const result = await run.run({ kind: "max", maxDraws: 100 })
-            if (result.draws === 0) {
-              return { outcome: "ineligible", message: result.final.points < 10 ? `积分不足 10，当前 ${result.final.points}` : "抽奖已关闭或今日次数已用完" }
-            }
-            return { outcome: "claimed", message: `方舟积分抽奖执行完毕：${result.draws} 次；剩余积分 ${result.final.points ?? "未知"}` }
-          } catch (error) {
-            return { outcome: "failed", message: `方舟积分抽奖未完成：${String(error?.message || error)}` }
-          }
-        }
-
         if (site.id === "arcabox") {
-          let state
-          try { state = await panelRequest(panelBase, "/user/checkin", { token, ua, signal }) }
-          catch (err) {
-            return { outcome: "failed", message: `无法读取方舟Ai余额签到状态：${String(err?.message ?? err)}` }
+          const results = []
+          const pointsState = await readState(token).catch(error => ({ error }))
+          if (pointsState?.error) {
+            results.push({ outcome: "failed", message: `无法读取积分签到状态：${String(pointsState.error?.message ?? pointsState.error)}` })
+          } else {
+            const points = arcaboxPointsData(pointsState)
+            if (!points.valid) results.push({ outcome: "failed", message: `积分签到状态异常：${pointsState?.message ?? `HTTP ${pointsState?.status}`}` })
+            else if (!points.enabled) results.push({ outcome: "inactive", message: "积分签到未开启" })
+            else if (points.checkedIn) results.push({ outcome: "done", message: "今日积分签到已完成" })
+            else {
+              let claim
+              try {
+                claim = await panelApiRequest(panelBase, "/api/v1/user/points/checkin", {
+                  method: "POST", token, ua, signal, redirect: "error",
+                })
+              } catch {
+                // The POST may have reached the site; only verify with a GET.
+              }
+              const confirmed = await readState(token).catch(() => null)
+              const after = arcaboxPointsData(confirmed)
+              if (after.valid && after.checkedIn) {
+                results.push({ outcome: "claimed", message: "积分签到已确认" })
+              } else {
+                results.push({ outcome: "failed", message: `积分签到未确认：${claim?.message ?? "请稍后在官网核对；本次不会自动重试"}` })
+              }
+            }
           }
-          const summary = arcaboxBalanceCheckinData(state)
-          if (!summary.valid) return { outcome: "failed", message: `余额签到状态异常：${state?.message ?? `HTTP ${state?.status}`}` }
-          if (!summary.enabled) return { outcome: "inactive", message: "方舟Ai余额签到当前未开启" }
-          if (summary.checkedIn) return { outcome: "done", message: "今日余额签到已完成" }
-          if (!summary.eligible) {
-            const required = Number(summary.data.recharge_required)
-            return { outcome: "ineligible", message: Number.isFinite(required)
-              ? `尚未达到签到条件：累计余额充值需满 ¥${required}` : "尚未达到方舟Ai余额签到条件" }
+
+          let balanceState
+          try { balanceState = await panelRequest(panelBase, "/user/checkin", { token, ua, signal }) }
+          catch (error) {
+            results.push({ outcome: "failed", message: `无法读取余额签到状态：${String(error?.message ?? error)}` })
           }
-          let claim
-          try {
-            claim = await panelRequest(panelBase, "/user/checkin", {
-              method: "POST", token, ua, signal, body: {}, redirect: "error",
-            })
-          } catch {
-            // The submission may have reached the site; read only to verify it.
+          if (balanceState) {
+            const balance = arcaboxBalanceCheckinData(balanceState)
+            if (!balance.valid) results.push({ outcome: "failed", message: `余额签到状态异常：${balanceState?.message ?? `HTTP ${balanceState?.status}`}` })
+            else if (!balance.enabled) results.push({ outcome: "inactive", message: "余额签到当前未开启" })
+            else if (balance.checkedIn) results.push({ outcome: "done", message: "今日余额签到已完成" })
+            else if (!balance.eligible) {
+              const required = Number(balance.data.recharge_required)
+              results.push({ outcome: "ineligible", message: Number.isFinite(required)
+                ? `余额签到未达条件：累计余额充值需满 ¥${required}` : "尚未达到余额签到条件" })
+            } else {
+              let claim
+              try {
+                claim = await panelRequest(panelBase, "/user/checkin", {
+                  method: "POST", token, ua, signal, body: {}, redirect: "error",
+                })
+              } catch {
+                // The POST may have reached the site; only verify with a GET.
+              }
+              const confirmed = await panelRequest(panelBase, "/user/checkin", { token, ua, signal }).catch(() => null)
+              const after = arcaboxBalanceCheckinData(confirmed)
+              if (after.valid && after.checkedIn) {
+                const credit = Number(after.data.today_reward)
+                results.push({ outcome: "claimed", ...(Number.isFinite(credit) ? { credit } : {}), message: "余额签到已确认" })
+              } else {
+                results.push({ outcome: "failed", message: `余额签到未确认：${claim?.message ?? "请稍后在官网核对；本次不会自动重试"}` })
+              }
+            }
           }
-          let confirmed
-          try { confirmed = await panelRequest(panelBase, "/user/checkin", { token, ua, signal }) }
-          catch {
-            return { outcome: "failed", message: "签到提交后状态暂无法确认；请稍后在官网核对，不会重复提交" }
+
+          if (options?.arboxLotteryDaily === true) {
+            try {
+              const run = createArboxLottery({ baseUrl: site.panelSite, token, userAgent: ua, request: (url, init) => fetch(url, init) })
+              const lottery = await run.run({ kind: "max", maxDraws: 100 })
+              results.push(lottery.draws === 0
+                ? { outcome: "ineligible", message: lottery.final.points < 10 ? `积分不足 10，当前 ${lottery.final.points}` : "抽奖已关闭或今日次数已用完" }
+                : { outcome: "claimed", message: `积分抽奖 ${lottery.draws} 次；剩余积分 ${lottery.final.points ?? "未知"}` })
+            } catch (error) {
+              results.push({ outcome: "failed", message: `积分抽奖未完成：${String(error?.message || error)}` })
+            }
           }
-          const after = arcaboxBalanceCheckinData(confirmed)
-          if (!after.valid || !after.checkedIn) {
-            return { outcome: "failed", message: `方舟Ai未确认签到结果：${claim?.message ?? "请稍后在官网核对"}` }
+
+          const claimed = results.filter(result => result.outcome === "claimed")
+          const failed = results.filter(result => result.outcome === "failed")
+          const messages = results.map(result => result.message).filter(Boolean)
+          if (claimed.length) {
+            const credited = claimed.find(result => Number.isFinite(result.credit))
+            return { outcome: "claimed", ...(credited ? { credit: credited.credit } : {}), message: messages.join("；") }
           }
-          const credit = Number(after.data.today_reward)
-          return { outcome: "claimed", ...(Number.isFinite(credit) ? { credit } : {}), message: "方舟Ai余额签到已确认" }
+          if (failed.length) return { outcome: "failed", message: messages.join("；") }
+          if (results.some(result => result.outcome === "done")) return { outcome: "done", message: messages.join("；") }
+          return { outcome: "ineligible", message: messages.join("；") || "当前没有可执行的签到" }
         }
 
         let state
@@ -2377,7 +2412,9 @@ function createSitePlugin(input, options, site, turnLimits, providerId = site.id
           after: result.final.points,
           net,
           uncertain: result.results.some(item => item.uncertain),
-          tickets: result.results.flatMap(item => (item.records ?? []).map(record => Number(record.reward))).filter(Number.isFinite),
+          tickets: result.results.flatMap(item => Array.isArray(item.result?.tickets)
+            ? item.result.tickets
+            : (item.records ?? []).map(record => Number(record.reward)).filter(Number.isFinite)),
         }
         const saveRecord = async latest => {
           const current = latest && typeof latest === "object" ? latest : auth
