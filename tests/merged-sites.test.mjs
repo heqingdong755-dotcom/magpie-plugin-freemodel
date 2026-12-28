@@ -192,19 +192,23 @@ test('Arcabox web-token sign-in uses its own identity endpoint', async t => {
 });
 
 test('Arcabox balance check-in only submits when the website says eligible', async t => {
-  const calls = await stub(t, () => panel({
-    enabled: true, eligible: false, checked_in: false, recharge_required: 5, qualifying_recharge: 0, next_min: 0.02,
-  }));
+  const calls = await stub(t, ({ url }) => url.pathname === '/api/v1/user/points'
+    ? panel({ balance: 100, enabled: true, checkin: { enabled: false, today_reward: 0 } })
+    : panel({ enabled: true, eligible: false, checked_in: false, recharge_required: 5, qualifying_recharge: 0, next_min: 0.02 }));
   const plugin = await plugins.ArcaboxPlugin(workspace('arca-ineligible'), {});
   const result = await plugin.auth.checkin(async () => ({ key: 'sk-arca', metadata: { accessToken: 'arca-panel' } }), {}, {});
   assert.equal(result.outcome, 'ineligible');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls.filter(call => call.method === 'POST').length, 0);
+  assert.equal(calls.filter(call => call.method === 'GET').length, 2,
+    'both check-in states are read even when balance eligibility is false');
 });
 
 test('Arcabox balance check-in confirms the reward by reading the state back', async t => {
   let reads = 0;
-  const calls = await stub(t, ({ method }) => {
+  const calls = await stub(t, ({ url, method }) => {
+    if (url.pathname === '/api/v1/user/points') {
+      return panel({ balance: 100, enabled: true, checkin: { enabled: false, today_reward: 0 } });
+    }
     if (method === 'POST') return panel({});
     reads += 1;
     return panel(reads === 1
@@ -293,6 +297,67 @@ test('Arcabox usage reports points and panel stats', async t => {
   assert.equal(calls.some(call => call.path === '/v1/usage'), false, 'no key means no gateway call');
 });
 
+test('Arcabox check-in submits and confirms both points and balance rewards', async t => {
+  let pointsChecked = false;
+  let balanceChecked = false;
+  const calls = await stub(t, ({ url, method }) => {
+    if (url.pathname === '/api/v1/user/points') {
+      return panel({ balance: 100, enabled: true, checkin: {
+        enabled: true, today_reward: pointsChecked ? 12 : 0, reward_min: 10,
+      } });
+    }
+    if (url.pathname === '/api/v1/user/points/checkin' && method === 'POST') {
+      pointsChecked = true;
+      return panel({ today_reward: 12 });
+    }
+    if (url.pathname === '/api/v1/user/checkin') {
+      if (method === 'POST') {
+        balanceChecked = true;
+        return panel({ today_reward: 0.03 });
+      }
+      return panel({ enabled: true, eligible: true, checked_in: balanceChecked,
+        today_reward: balanceChecked ? 0.03 : 0, recharge_required: 5 });
+    }
+    return Response.json({}, { status: 404 });
+  });
+  const plugin = await plugins.ArcaboxPlugin(workspace('arca-both-checkins'), {});
+  const result = await plugin.auth.checkin(async () => ({
+    key: '', metadata: { accessToken: 'arca-panel' },
+  }));
+
+  assert.equal(result.outcome, 'claimed');
+  assert.match(result.message, /积分签到已确认/);
+  assert.match(result.message, /余额签到已确认/);
+  assert.deepEqual(calls.filter(call => call.method === 'POST').map(call => call.path), [
+    '/api/v1/user/points/checkin', '/api/v1/user/checkin',
+  ]);
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path === '/api/v1/user/points').length, 2,
+    'points status is read before and after the claim');
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path === '/api/v1/user/checkin').length, 2,
+    'balance status is read before and after the claim');
+});
+
+test('Arcabox check-in leaves already completed points and balance rewards untouched', async t => {
+  const calls = await stub(t, ({ url }) => {
+    if (url.pathname === '/api/v1/user/points') {
+      return panel({ balance: 100, enabled: true, checkin: { enabled: true, today_reward: 12 } });
+    }
+    if (url.pathname === '/api/v1/user/checkin') {
+      return panel({ enabled: true, eligible: true, checked_in: true, today_reward: 0.03 });
+    }
+    return Response.json({}, { status: 404 });
+  });
+  const plugin = await plugins.ArcaboxPlugin(workspace('arca-checkins-done'), {});
+  const result = await plugin.auth.checkin(async () => ({
+    key: '', metadata: { accessToken: 'arca-panel' },
+  }));
+
+  assert.equal(result.outcome, 'done');
+  assert.match(result.message, /今日积分签到已完成/);
+  assert.match(result.message, /今日余额签到已完成/);
+  assert.equal(calls.some(call => call.method === 'POST'), false);
+});
+
 test('Melon API loads its catalog from api.melon.su with the pasted key', async t => {
   const calls = await stub(t, () => Response.json({ data: [{ id: 'melon-chat-model', display_name: 'Melon Chat' }] }));
   const plugin = await plugins.MelonPlugin(workspace('melon-models'), {});
@@ -312,7 +377,7 @@ test('Melon API loads its catalog from api.melon.su with the pasted key', async 
 test('README and package metadata advertise all fourteen suppliers with their addresses', async () => {
   const pkg = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
   const readme = await readFile(join(directory, 'README.md'), 'utf8');
-  assert.equal(pkg.version, '0.16.7');
+  assert.equal(pkg.version, '0.16.10');
   assert.match(pkg.magpie.summary.zh, /十四家/);
   for (const id of ['arcabox', 'wuxiankeneng', 'melon']) assert.ok(pkg.keywords.includes(id), id);
   for (const host of [ARCA, WUXIAN, MELON, 'https://apifuli.com', 'https://a.12300.top']) {
